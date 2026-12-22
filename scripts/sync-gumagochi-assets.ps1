@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$SourceRoot = '',
-    [switch]$Force
+    [switch]$Force,
+    [switch]$EmbedGame
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -69,7 +70,11 @@ function Write-AtomicBytes([string]$Path,[byte[]]$Bytes) {
     $tmp = Join-Path $folder ([IO.Path]::GetRandomFileName())
     try {
         [IO.File]::WriteAllBytes($tmp,$Bytes)
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp,$Path,$null) }
+        if ([IO.File]::Exists($Path)) {
+            $backup = $tmp + '.bak'
+            [IO.File]::Replace($tmp,$Path,$backup)
+            [IO.File]::Delete($backup)
+        }
         else { [IO.File]::Move($tmp,$Path) }
     } finally {
         if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
@@ -209,4 +214,18 @@ try {
     }
     Write-Host "Done. Generated=$($counts.generated) Unchanged=$($counts.unchanged) Active=$($entries.Count)"
     Write-Host $manifestPath
+    if ($EmbedGame) {
+        $page = Join-Path $projectRoot 'index.html'
+        $html = [IO.File]::ReadAllText($page)
+        $marker = [regex]'(?m)^const GUMA = \[.*\];(?=\r?$)'
+        if ($marker.Matches($html).Count -ne 1) { throw 'Missing or duplicate GUMA marker.' }
+        $images = foreach ($name in ('enemies/00','enemies/01','enemies/02','enemies/03','enemies/04','enemies/05','characters/baby')) {
+            $file = Join-Path $dest ($name + '.png')
+            'data:image/png;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+        }
+        $line = 'const GUMA = ' + (ConvertTo-Json -InputObject $images -Compress) + ';'
+        $updated = $marker.Replace($html, $line)
+        if ($updated -cne $html) { Write-AtomicBytes $page ($utf8.GetBytes($updated)) }
+        Write-Host 'Game ready: 7 embedded sheets.'
+    }
 } finally { [GuMaGoChi.Sprites]::Dispose() }
