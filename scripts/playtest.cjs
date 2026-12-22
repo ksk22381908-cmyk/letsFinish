@@ -1,0 +1,46 @@
+'use strict';
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+const {chromium}=require('playwright');
+async function main(){
+ const game=path.resolve(__dirname,'..','index.html');
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,offline:true});
+  const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+  // Reproducible random draws. Accelerate only animation timestamps, never HP or game state.
+  await page.addInitScript(()=>{
+    let seed=17091;
+    Math.random=()=>((seed=seed*16807%2147483647)/2147483647);
+    const raf=window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame=cb=>raf(t=>cb(t*3));
+  });
+  await page.goto(pathToFileURL(game).href);
+  await page.waitForFunction(()=>imgs.length===10&&imgs.every(i=>i.complete&&i.naturalWidth>0));
+  await page.locator('#start').click({timeout:12000});
+  if(await page.locator('#strip button canvas').count()!==3)throw Error('Missing reels');
+  await page.locator('#strip button').first().tap();
+  await page.waitForSelector('#strip button.lock',{timeout:2500});
+  await page.waitForFunction(()=>spins>=1,null,{timeout:12000});
+  console.log('Offline start, hold and spin PASS. Playing one round...');
+  const start=Date.now();let ended=false;
+  while(Date.now()-start<420000){
+    if(errors.length)throw Error(errors.join('; '));
+    const state=await page.evaluate(()=>({mode,kills,time,spins,jacks,lv}));
+    if(state.mode==='end'){ended=true;console.log('Game over',state);break}
+    if(state.mode==='level'){
+      if(await page.locator('.mix9 strong').count()!==5)throw Error('Missing reel weights');
+      const opts=await page.locator('.option').allTextContents();
+      let i=opts.findIndex(t=>t.includes('복제'));
+      if(i<0)i=opts.findIndex(t=>!t.includes('회복')&&!t.includes('충전'));
+      await page.locator('.option').nth(Math.max(i,0)).click();
+    }else if(state.mode==='evolve')await page.locator('#go').click();
+    else await page.waitForTimeout(350);
+  }
+  if(!ended)throw Error('No game over within 7 minutes. Test failed.');
+  await page.locator('#go').click();
+  await page.waitForFunction(()=>mode==='run'&&p.hp===100&&lv===1&&spins===0,null,{timeout:2500});
+  if(errors.length)throw Error(errors.join('; '));console.log('Restart PASS');
+ }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1});
