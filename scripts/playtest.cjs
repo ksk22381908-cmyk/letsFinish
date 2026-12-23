@@ -25,6 +25,24 @@ async function main(){
     assert(linesFor([[1,0,2],[3,1,3],[0,0,2]]).length===0);
     assert(linesFor([[1,1,1],[3,1,3],[1,1,1]]).length===3);
     assert(linesFor([[1,0,1],[3,4,3],[1,3,1]]).length===2);
+    // Check shield pixels and actual movement/contact before resetting the fixture.
+    reset();mobs=[];respawn=10;fire=10;keys.d=true;
+    const sample=(y)=>{
+      g.save();g.translate(100,100);drawShield(58);g.restore();
+      return Array.from(g.getImageData(96,16+2*y,1,1).data).slice(0,3).join();
+    };
+    const move=()=>{for(let i=0;i<80;i++)step(.025)};
+    if(sample(11)!=='53,70,105')throw Error('Empty shield');
+    move();
+    if(sample(11)!=='114,255,224'||sample(5)!=='53,70,105')throw Error('Half shield');
+    move();step(.025);keys.d=false;
+    if(p.dodge!==1||sample(7)!=='16,57,75')throw Error('Ready shield');
+    create(0,p.x,p.y);step(.025);
+    if(p.hp!==100||p.dodge!==0||inv<=0||sample(11)!=='53,70,105')throw Error('Block failed');
+    inv=0;create(0,p.x,p.y);step(.025);
+    if(p.hp>=100)throw Error('Shield blocked twice');
+    console.log('Shield fill, ready, one block and discharge PASS');
+    reset();
     // Isolated payout fixture. Reload before the seeded playthrough.
     reels=[[1,0,2],[3,1,3],[0,0,1]];stops=[1,1,1];faces=[0,1,0];
     const calls=[];attack=(id,n)=>calls.push([id,n]);
