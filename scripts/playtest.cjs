@@ -19,9 +19,41 @@ async function main(){
   await page.waitForFunction(()=>imgs.length===10&&imgs.every(i=>i.complete&&i.naturalWidth>0));
   await page.locator('#start').click({timeout:12000});
   if(await page.locator('#strip button canvas').count()!==3)throw Error('Missing reels');
+  await page.evaluate(()=>{
+    const assert=requirement=>{if(!requirement)throw Error('Slot rules failed')};
+    assert(linesFor([[1,0,2],[3,1,3],[0,0,1]]).length===1);
+    assert(linesFor([[1,0,2],[3,1,3],[0,0,2]]).length===0);
+    assert(linesFor([[1,1,1],[3,1,3],[1,1,1]]).length===3);
+    assert(linesFor([[1,0,1],[3,4,3],[1,3,1]]).length===2);
+    // Isolated payout fixture. Reload before the seeded playthrough.
+    reels=[[1,0,2],[3,1,3],[0,0,1]];stops=[1,1,1];faces=[0,1,0];
+    const calls=[];attack=(id,n)=>calls.push([id,n]);
+    resolveSpin();advanceJack(.85);
+    assert(JSON.stringify(calls)==='[[0,2],[1,1],[1,3]]');
+  });
+  await page.reload();
+  await page.locator('#start').click();
+  await page.waitForFunction(()=>time>3.1);
+  await page.evaluate(()=>{
+    if(spins||pulling||coins<30)throw Error('Auto spin');
+    window.initialStop=stops[0];
+    window.lowPoint=0;
+    new MutationObserver(()=>{window.lowPoint=Math.max(window.lowPoint,$('knob').transform.baseVal.getItem(0).matrix.f)})
+      .observe($('knob'),{attributes:true});
+    $('lever').addEventListener('click',()=>{
+      const after=coins;pull();
+      if(coins!==after||coins>=30)throw Error('Incorrect cost or double pull');
+    },{once:true});
+  });
   await page.locator('#strip button').first().tap();
   await page.waitForSelector('#strip button.lock',{timeout:2500});
+  await page.locator('#lever').tap();
   await page.waitForFunction(()=>spins>=1,null,{timeout:12000});
+  await page.evaluate(()=>{
+    if(window.lowPoint<70||$('knob').transform.baseVal.getItem(0).matrix.f!==18||
+       stops[0]!==window.initialStop||spins!==1)throw Error('Lever or HOLD failed');
+  });
+  console.log('Lever motion, cost, line rules PASS');
   console.log('Offline start, hold and spin PASS. Playing one round...');
   const start=Date.now();let ended=false;
   while(Date.now()-start<420000){
@@ -35,11 +67,13 @@ async function main(){
       if(i<0)i=opts.findIndex(t=>!t.includes('회복')&&!t.includes('충전'));
       await page.locator('.option').nth(Math.max(i,0)).click();
     }else if(state.mode==='evolve')await page.locator('#go').click();
-    else await page.waitForTimeout(350);
+    else if(state.mode==='run'&&await page.locator('#lever').isEnabled()){
+      await page.keyboard.press('Space');await page.waitForTimeout(200);
+    }else await page.waitForTimeout(350);
   }
   if(!ended)throw Error('No game over within 7 minutes. Test failed.');
   await page.locator('#go').click();
-  await page.waitForFunction(()=>mode==='run'&&p.hp===100&&lv===1&&spins===0,null,{timeout:2500});
+  await page.waitForFunction(()=>mode==='run'&&p.hp===100&&lv===1&&spins===0&&Math.floor(coins)===30&&!pulling,null,{timeout:2500});
   if(errors.length)throw Error(errors.join('; '));console.log('Restart PASS');
  }finally{await browser.close()}
 }
